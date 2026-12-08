@@ -1240,18 +1240,31 @@ fn texto_capitalizado(serie: &Series) -> Result<Series, PolarsError> {
     let ca = texto_limpio(serie, "sin dato")?;
 
     let out = ca.apply(|opt| {
-        let txt = opt.unwrap();
-        let txt = txt.split_whitespace().map(|w| capitalize(w))
-                            .collect::<Vec<_>>().join(" ");
-        let txt = txt.replace(" De ", " de ").replace(" Del "," del ")
-                            .replace(" Y "," y ").replace(" El "," el ")
-                            .replace(" La ", " la ").replace(" A ", " a ")
-                            .replace(" En ", " en ");
+        let txt = capitalizar_texto(opt.unwrap());
 
         Some(txt.into())
     });
 
     Ok(out.into_series())
+}
+
+// Palabras que se dejan en minúsculas cuando no son la primera ni la última.
+const PALABRAS_MINUSCULAS: &[&str] = &[
+    "de", "del", "y", "e", "o", "u", "el", "la", "a", "en",
+];
+
+fn capitalizar_texto(txt: &str) -> String {
+    let palabras: Vec<&str> = txt.split_whitespace().collect();
+    let ultima = palabras.len().saturating_sub(1);
+
+    palabras.iter().enumerate().map(|(i, w)| {
+        let minuscula = w.to_lowercase();
+        if i > 0 && i < ultima && PALABRAS_MINUSCULAS.contains(&minuscula.as_str()) {
+            minuscula
+        } else {
+            capitalize(w)
+        }
+    }).collect::<Vec<_>>().join(" ")
 }
 
 fn capitalize(word: &str) -> String {
@@ -1803,4 +1816,28 @@ async fn procesar_subida(job: &mut TrabajoSubida) -> Result<(), String> {
     destruir(repo).await;
 
     resultado
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn capitalizar_texto_conjunciones() {
+        assert_eq!(capitalizar_texto("ROBO O ASALTO"), "Robo o Asalto");
+        assert_eq!(capitalizar_texto("ESPAÑA U HOLANDA"), "España u Holanda");
+        assert_eq!(capitalizar_texto("PADRE E HIJO"), "Padre e Hijo");
+        assert_eq!(capitalizar_texto("SECRETARÍA DE EDUCACIÓN Y CULTURA"), "Secretaría de Educación y Cultura");
+        assert_eq!(capitalizar_texto("VENTA DEL TERRENO EN LA CIUDAD A PLAZOS"), "Venta del Terreno en la Ciudad a Plazos");
+        assert_eq!(capitalizar_texto("ESTE O O AQUEL"), "Este o o Aquel");
+    }
+
+    #[test]
+    fn capitalizar_texto_primera_y_ultima() {
+        assert_eq!(capitalizar_texto("LA PAZ"), "La Paz");
+        assert_eq!(capitalizar_texto("VITAMINA A"), "Vitamina A");
+        assert_eq!(capitalizar_texto("O"), "O");
+        assert_eq!(capitalizar_texto("sin dato"), "Sin Dato");
+        assert_eq!(capitalizar_texto(""), "");
+    }
 }
